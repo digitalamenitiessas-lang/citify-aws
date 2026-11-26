@@ -15,20 +15,23 @@
 // y gastos, liquidaciones y cobranzas del administrador. Por eso los paneles
 // `unidades` y `administracion` no sugieren nada de eso.
 //
-// 2026-11: los reclamos pasaron a la Pizarra de quejas (board_posts), que Ciro
-// todavia no lee: el contexto sigue trayendo los expedientes viejos, que
-// quedaron apagados y vacios. Por eso ya no se sugiere nada de reclamos.
+// 2026-11: los reclamos pasaron a la Pizarra de quejas (board_posts). Ciro lee
+// la pizarra y los comunicados del edificio (vecino) o de sus edificios
+// (administrador), y sabe explicar como se usa cada seccion prendida. Los
+// expedientes viejos solo le llegan si se vuelven a prender (lib/features.ts).
 
 export type CiroPanel = 'beneficios' | 'unidades' | 'negocio' | 'administracion' | 'superadmin'
 
 export const CIRO_PANELS: Record<CiroPanel, { welcome: string; suggestions: string[] }> = {
-  // /usuario — vecino. Contexto: promociones, cupones guardados, mercado vecinal, reclamos.
+  // /usuario — vecino. Contexto: pizarra y comunicados de su edificio,
+  // promociones, cupones guardados y mercado vecinal.
   beneficios: {
-    welcome: 'Te ayudo con tus beneficios y el mercado vecinal.',
+    welcome: 'Te ayudo con la pizarra, los comunicados, tus beneficios y el mercado vecinal.',
     suggestions: [
+      '¿Cómo van mis quejas en la pizarra?',
+      '¿Hay comunicados que no leí?',
       '¿Qué cupones tengo sin usar?',
-      '¿Qué promociones nuevas hay?',
-      '¿Qué hay en el mercado vecinal?',
+      '¿Cómo publico una queja anónima?',
     ],
   },
 
@@ -55,14 +58,15 @@ export const CIRO_PANELS: Record<CiroPanel, { welcome: string; suggestions: stri
     ],
   },
 
-  // /iadmin — administrador de consorcio. Contexto: sus consorcios con unidades,
-  // vecinos registrados, ocupacion y expedientes.
+  // /iadmin — administrador de consorcio. Contexto: sus edificios con la
+  // pizarra, los comunicados (con lecturas) y los vecinos (y quien no entro).
   administracion: {
-    welcome: 'Te ayudo con los vecinos y la ocupación de tus consorcios.',
+    welcome: 'Te ayudo con la pizarra de quejas, los comunicados y los vecinos de tus edificios.',
     suggestions: [
-      '¿Cuál es la ocupación de cada consorcio?',
-      '¿Cuántos vecinos registrados hay?',
-      '¿Qué consorcios tengo a cargo?',
+      '¿Qué quejas siguen sin resolver?',
+      '¿Qué queja tiene más vecinos sumados?',
+      '¿Qué vecinos todavía no entraron?',
+      '¿Cuántos leyeron el último comunicado?',
     ],
   },
 

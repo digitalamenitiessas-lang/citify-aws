@@ -1,10 +1,43 @@
 import { pgQuery } from '@/lib/db/postgres'
+import { getIAdminContext } from '@/lib/auth'
+import { boardAuthorLabel, type BoardPost, type BoardPostStatus } from '@/lib/board'
+import { adminBuildingIds, resolveVecinoBuildingId } from '@/lib/board-access'
+import { listAnnouncementsForRecipientFromPostgres } from '@/lib/db/announcements'
+import { listBoardPostsForAdmin, listBoardPostsForVecino } from '@/lib/db/board'
+import { listBuildingNeighbors } from '@/lib/db/iadmin-vecinos'
+import { IADMIN_SECTIONS, VECINO_RECLAMOS } from '@/lib/features'
+import type { Profile } from '@/lib/types'
 
 function today() {
   return new Date().toISOString().slice(0, 10)
 }
 
 // ─── Vecino context ──────────────────────────────────────────────────────────
+
+export interface CiroBoardPost {
+  body: string
+  status: BoardPostStatus
+  /** "vos", "Vecino anónimo" o "Nombre · Unidad". */
+  author: string
+  isMine: boolean
+  isAnonymous: boolean
+  supportCount: number
+  supportedByMe: boolean
+  hidden: boolean
+  createdAt: string
+  replies: string[]
+}
+
+export interface CiroAnnouncement {
+  title: string
+  body: string
+  pinned: boolean
+  publishedAt: string
+  /** Vecino: si ya lo leyo. */
+  isRead?: boolean
+  /** Administrador: cuantos vecinos lo leyeron. */
+  readCount?: number
+}
 
 export interface VecinoContext {
   role: 'vecino'
@@ -18,25 +51,61 @@ export interface VecinoContext {
   promotions: { title: string; businessName: string; discount: string; expirationDate: string; isActive: boolean }[]
   savedCoupons: { title: string; businessName: string; discount: string; isUsed: boolean }[]
   marketplaceItems: { title: string; price: number; condition: string; sellerName: string }[]
-  myComplaints: { title: string; status: string; createdAt: string }[]
+  board: CiroBoardPost[]
+  announcements: CiroAnnouncement[]
+  /** Solo si los reclamos viejos estan prendidos (lib/features.ts). */
+  myComplaints: { title: string; status: string; createdAt: string }[] | null
 }
 
-export async function buildVecinoContext(userId: string): Promise<VecinoContext | null> {
+// Lo que entra en el prompt: textos recortados y una cantidad acotada, para no
+// mandar la pizarra entera a OpenRouter ni pasarse del contexto del modelo.
+const BOARD_LIMIT = 30
+const ANNOUNCEMENT_LIMIT = 15
+
+function cut(text: string, max: number): string {
+  const t = text.replace(/\s+/g, ' ').trim()
+  return t.length > max ? `${t.slice(0, max - 1)}…` : t
+}
+
+/** Las sin resolver primero (es lo que mas se pregunta), y despues por fecha. */
+function boardForCiro(posts: BoardPost[], viewer: 'vecino' | 'admin'): CiroBoardPost[] {
+  return posts
+    .slice()
+    .sort((a, b) => Number(a.status === 'resuelta') - Number(b.status === 'resuelta') || b.createdAt.localeCompare(a.createdAt))
+    .slice(0, BOARD_LIMIT)
+    .map((p) => ({
+      body: cut(p.body, 280),
+      status: p.status,
+      // El autor de una anonima no llega nunca (lib/db/board.ts no lo manda):
+      // ni el vecino ni el administrador lo pueden saber, tampoco por Ciro.
+      author: viewer === 'vecino' && p.isMine ? 'vos' : boardAuthorLabel(p),
+      isMine: viewer === 'vecino' && p.isMine,
+      isAnonymous: p.isAnonymous,
+      supportCount: p.supportCount,
+      supportedByMe: viewer === 'vecino' && p.supportedByMe,
+      hidden: p.hidden,
+      createdAt: p.createdAt.slice(0, 10),
+      replies: p.replies.slice(-3).map((r) => cut(r.body, 220)),
+    }))
+}
+
+export async function buildVecinoContext(viewer: Profile): Promise<VecinoContext | null> {
+  const userId = viewer.id
   const profileResult = await pgQuery<{
     full_name: string | null
     floor: string | null
     unit: string | null
-    building_id: string | null
   }>(
-    `select full_name, floor, unit, building_id from citify.profiles where id = $1 limit 1`,
+    `select full_name, floor, unit from citify.profiles where id = $1 limit 1`,
     [userId],
   )
   const profile = profileResult.rows[0]
   if (!profile) return null
 
-  const buildingId = profile.building_id
+  // El mismo edificio que usa la Pizarra: el del perfil o el de su primera unidad.
+  const buildingId = await resolveVecinoBuildingId(viewer)
 
-  const [building, promotions, saved, used, marketplace, complaints] = await Promise.all([
+  const [building, promotions, saved, used, marketplace, board, announcements, complaints] = await Promise.all([
     buildingId
       ? pgQuery<{ name: string; address: string | null }>(
           `select name, address from citify.buildings where id = $1 limit 1`,
@@ -82,7 +151,11 @@ export async function buildVecinoContext(userId: string): Promise<VecinoContext 
           [buildingId],
         ).then((r) => r.rows)
       : Promise.resolve([]),
+    buildingId ? listBoardPostsForVecino(userId, buildingId) : Promise.resolve([] as BoardPost[]),
     buildingId
+      ? listAnnouncementsForRecipientFromPostgres({ profileId: userId, buildingId, limit: ANNOUNCEMENT_LIMIT })
+      : Promise.resolve([]),
+    VECINO_RECLAMOS && buildingId
       ? pgQuery<{ title: string; status: string; created_at: string }>(
           `
             select title, status::text as status, created_at::text as created_at
@@ -93,7 +166,7 @@ export async function buildVecinoContext(userId: string): Promise<VecinoContext 
           `,
           [userId],
         ).then((r) => r.rows)
-      : Promise.resolve([]),
+      : Promise.resolve(null),
   ])
 
   const savedIds = new Set(saved)
@@ -143,11 +216,17 @@ export async function buildVecinoContext(userId: string): Promise<VecinoContext 
       condition: item.condition,
       sellerName: item.seller_name ?? 'Vecino',
     })),
-    myComplaints: complaints.map((c: any) => ({
-      title: c.title,
-      status: c.status,
-      createdAt: c.created_at,
+    board: boardForCiro(board, 'vecino'),
+    announcements: announcements.map((a) => ({
+      title: a.title,
+      body: cut(a.body, 400),
+      pinned: a.pinned,
+      publishedAt: a.published_at.slice(0, 10),
+      isRead: a.is_read,
     })),
+    myComplaints: complaints
+      ? complaints.map((c: any) => ({ title: c.title, status: c.status, createdAt: c.created_at }))
+      : null,
   }
 }
 
@@ -162,75 +241,61 @@ export interface ConsorcioContext {
     totalUnits: number
     registeredNeighbors: number
     occupancyRate: number
-    neighbors: { fullName: string; floor: string | null; unit: string | null }[]
-    complaints: { title: string; status: string; createdAt: string }[]
+    neighbors: { fullName: string; unit: string | null; neverLoggedIn: boolean }[]
+    board: CiroBoardPost[]
+    announcements: CiroAnnouncement[]
+    /** Solo si los reclamos viejos estan prendidos (lib/features.ts). */
+    complaints: { title: string; status: string; createdAt: string }[] | null
   }[]
 }
 
-export async function buildConsorcioContext(userId: string): Promise<ConsorcioContext | null> {
-  const profileResult = await pgQuery<{ full_name: string | null }>(
-    `select full_name from citify.profiles where id = $1 limit 1`,
-    [userId],
-  )
-  const profile = profileResult.rows[0]
+export async function buildConsorcioContext(viewer: Profile): Promise<ConsorcioContext | null> {
+  const adminName = viewer.fullName || 'Administrador'
 
-  const assignmentsResult = await pgQuery<{ building_id: string }>(
-    `select building_id from citify.building_admin_assignments where profile_id = $1`,
-    [userId],
-  )
-  const buildingIds = assignmentsResult.rows.map((r: { building_id: string }) => r.building_id)
-
+  // Los mismos edificios que la Pizarra y la pantalla Vecinos: los de las
+  // administraciones del usuario (lib/board-access.ts).
+  const buildingIds = (await adminBuildingIds(await getIAdminContext(viewer))) ?? []
   if (buildingIds.length === 0) {
-    return {
-      role: 'consorcio_admin',
-      adminName: profile?.full_name ?? 'Administrador',
-      buildings: [],
-    }
+    return { role: 'consorcio_admin', adminName, buildings: [] }
   }
 
-  const [buildings, neighbors, complaints] = await Promise.all([
+  const [buildings, neighborLists, board, announcements, complaints] = await Promise.all([
     pgQuery<{ id: string; name: string; address: string | null; total_units: number | null }>(
-      `select id, name, address, total_units from citify.buildings where id = any($1::uuid[])`,
+      `select id, name, address, total_units from citify.buildings where id = any($1::uuid[]) order by name`,
       [buildingIds],
     ).then((r) => r.rows),
-    pgQuery<{ full_name: string | null; floor: string | null; unit: string | null; building_id: string | null }>(
-      `select full_name, floor, unit, building_id from citify.profiles where role = 'vecino' and building_id = any($1::uuid[]) order by full_name`,
+    Promise.all(buildingIds.map(async (id) => [id, await listBuildingNeighbors(id)] as const)),
+    listBoardPostsForAdmin(buildingIds),
+    pgQuery<{ building_id: string; title: string; body: string; pinned: boolean; published_at: string; read_count: number }>(
+      `select a.building_id, a.title, a.body, a.pinned, a.published_at::text as published_at,
+              (select count(*)::int from citify.building_announcement_reads r where r.announcement_id = a.id) as read_count
+         from citify.building_announcements a
+        where a.building_id = any($1::uuid[])
+        order by a.published_at desc
+        limit ${ANNOUNCEMENT_LIMIT * 2}`,
       [buildingIds],
     ).then((r) => r.rows),
-    pgQuery<{ title: string; status: string; building_id: string; created_at: string }>(
-      `
-        select title, status::text as status, building_id, created_at::text as created_at
-        from citify.complaint_cases
-        where building_id = any($1::uuid[])
-        -- Los abiertos primero: con el limite, ordenar solo por fecha dejaba
-        -- afuera un expediente abierto viejo, y "¿que expedientes siguen
-        -- abiertos?" es lo que mas pregunta un administrador (components/ai/ciro-panels.ts).
-        order by (status in ('resuelto', 'cerrado')), created_at desc
-        limit 30
-      `,
-      [buildingIds],
-    ).then((r) => r.rows),
+    IADMIN_SECTIONS.reclamos
+      ? pgQuery<{ title: string; status: string; building_id: string; created_at: string }>(
+          `
+            select title, status::text as status, building_id, created_at::text as created_at
+            from citify.complaint_cases
+            where building_id = any($1::uuid[])
+            order by (status in ('resuelto', 'cerrado')), created_at desc
+            limit 30
+          `,
+          [buildingIds],
+        ).then((r) => r.rows)
+      : Promise.resolve(null),
   ])
 
-  const neighborsByBuilding = new Map<string, typeof neighbors>()
-  for (const n of neighbors) {
-    if (!n.building_id) continue
-    const arr = neighborsByBuilding.get(n.building_id) ?? []
-    arr.push(n)
-    neighborsByBuilding.set(n.building_id, arr)
-  }
-
-  const complaintsByBuilding = new Map<string, typeof complaints>()
-  for (const c of complaints) {
-    const arr = complaintsByBuilding.get(c.building_id) ?? []
-    arr.push(c)
-    complaintsByBuilding.set(c.building_id, arr)
-  }
+  const neighborsByBuilding = new Map(neighborLists)
 
   return {
     role: 'consorcio_admin',
-    adminName: profile?.full_name ?? 'Administrador',
+    adminName,
     buildings: buildings.map((b: any) => {
+      // Sin mail ni telefono: no hace falta para contestar y no se manda a OpenRouter.
       const list = neighborsByBuilding.get(b.id) ?? []
       const totalUnits = b.total_units ?? 0
       return {
@@ -239,16 +304,23 @@ export async function buildConsorcioContext(userId: string): Promise<ConsorcioCo
         totalUnits,
         registeredNeighbors: list.length,
         occupancyRate: Math.round((list.length / Math.max(totalUnits, 1)) * 100),
-        neighbors: list.map((n: any) => ({
-          fullName: n.full_name ?? 'Vecino',
-          floor: n.floor,
-          unit: n.unit,
-        })),
-        complaints: (complaintsByBuilding.get(b.id) ?? []).map((c: any) => ({
-          title: c.title,
-          status: c.status,
-          createdAt: c.created_at,
-        })),
+        neighbors: list.map((n) => ({ fullName: n.fullName, unit: n.unitCode, neverLoggedIn: n.pendingFirstLogin })),
+        board: boardForCiro(board.filter((p) => p.buildingId === b.id), 'admin'),
+        announcements: announcements
+          .filter((a) => a.building_id === b.id)
+          .slice(0, ANNOUNCEMENT_LIMIT)
+          .map((a) => ({
+            title: a.title,
+            body: cut(a.body, 300),
+            pinned: a.pinned,
+            publishedAt: a.published_at.slice(0, 10),
+            readCount: a.read_count,
+          })),
+        complaints: complaints
+          ? complaints
+              .filter((c) => c.building_id === b.id)
+              .map((c) => ({ title: c.title, status: c.status, createdAt: c.created_at }))
+          : null,
       }
     }),
   }

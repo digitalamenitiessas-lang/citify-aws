@@ -50,10 +50,10 @@ export async function POST(req: NextRequest) {
     let ctx
     switch (role) {
       case 'vecino':
-        ctx = await buildVecinoContext(profile.id)
+        ctx = await buildVecinoContext(profile)
         break
       case 'consorcio_admin':
-        ctx = await buildConsorcioContext(profile.id)
+        ctx = await buildConsorcioContext(profile)
         break
       case 'negocio_admin':
         ctx = await buildNegocioContext(profile.id)

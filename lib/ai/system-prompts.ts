@@ -1,4 +1,7 @@
+import { BOARD_STATUS_LABEL } from '@/lib/board'
 import type {
+  CiroAnnouncement,
+  CiroBoardPost,
   VecinoContext,
   ConsorcioContext,
   NegocioContext,
@@ -42,6 +45,40 @@ Hoy es ${human} (${iso}).`
 
 // ─── per-role system prompts ──────────────────────────────────────────────────
 
+function boardLines(posts: CiroBoardPost[], viewer: 'vecino' | 'admin'): string {
+  if (posts.length === 0) return 'No hay quejas en la pizarra.'
+  return posts
+    .map((p) => {
+      const meta = [
+        `estado: ${BOARD_STATUS_LABEL[p.status]}`,
+        `de: ${p.author}${p.isMine && p.isAnonymous ? ' (la publicó anónima)' : ''}`,
+        `${p.supportCount} ${p.supportCount === 1 ? 'vecino se sumó' : 'vecinos se sumaron'}`,
+        p.supportedByMe ? 'vos te sumaste' : null,
+        p.hidden ? (viewer === 'admin' ? 'OCULTA para los vecinos' : 'ocultada por la administración') : null,
+        `publicada ${p.createdAt}`,
+      ].filter(Boolean)
+      const replies = p.replies.length
+        ? `\n  Respuestas de la administración: ${p.replies.map((r) => `"${r}"`).join(' / ')}`
+        : '\n  Sin respuesta de la administración todavía.'
+      return `- "${p.body}" (${meta.join('; ')})${replies}`
+    })
+    .join('\n')
+}
+
+function announcementLines(list: CiroAnnouncement[], viewer: 'vecino' | 'admin'): string {
+  if (list.length === 0) return 'No hay comunicados.'
+  return list
+    .map((a) => {
+      const meta = [
+        `publicado ${a.publishedAt}`,
+        a.pinned ? 'fijado' : null,
+        viewer === 'vecino' ? (a.isRead ? 'leído' : 'NO LEÍDO') : `lo leyeron ${a.readCount ?? 0} vecinos`,
+      ].filter(Boolean)
+      return `- "${a.title}" (${meta.join('; ')}): ${a.body}`
+    })
+    .join('\n')
+}
+
 function vecinoPrompt(ctx: VecinoContext): string {
   const promos = ctx.promotions
     .map((p) => `- ${p.businessName}: "${p.title}" — ${p.discount} (vence ${p.expirationDate})`)
@@ -55,22 +92,30 @@ function vecinoPrompt(ctx: VecinoContext): string {
 
   const market = ctx.marketplaceItems.length
     ? ctx.marketplaceItems
-        .map((i) => `- "${i.title}" — $${i.price.toLocaleString()} (${i.condition}) — Vendedor: ${i.sellerName}`)
+        .map((i) => `- "${i.title}" — $${i.price.toLocaleString('es-AR')} (${i.condition}) — Vendedor: ${i.sellerName}`)
         .join('\n')
     : 'No hay artículos publicados actualmente.'
 
-  const complaints = ctx.myComplaints.length
-    ? ctx.myComplaints
-        .map((c) => `- "${c.title}" — Estado: ${statusLabel(c.status)}`)
-        .join('\n')
-    : 'No tiene expedientes registrados.'
+  const complaints = ctx.myComplaints
+    ? `\n\n=== SUS EXPEDIENTES (sistema anterior de reclamos) ===\n${
+        ctx.myComplaints.map((c) => `- "${c.title}" — Estado: ${statusLabel(c.status)}`).join('\n') || 'No tiene expedientes.'
+      }`
+    : ''
 
   return `${coriIdentity()}
 
 Estás ayudando al vecino "${ctx.profile.fullName}"${ctx.profile.floor ? `, piso ${ctx.profile.floor}` : ''}${ctx.profile.unit ? ` unidad ${ctx.profile.unit}` : ''}.
 Su edificio es: ${ctx.profile.buildingName ?? 'Sin asignar'}${ctx.profile.buildingAddress ? ` (${ctx.profile.buildingAddress})` : ''}.
 
-IMPORTANTE: Solo podés responder sobre la información de ESTE usuario. No tenés acceso ni conocimiento de otros vecinos, otros edificios ni datos globales de la plataforma.
+IMPORTANTE: Solo podés responder sobre la información de ESTE vecino y de SU edificio. No tenés acceso a otros edificios ni a datos globales de la plataforma.
+Las quejas anónimas son anónimas para todos, también para vos: nunca digas ni adivines quién escribió una.
+
+=== PIZARRA DE QUEJAS DE SU EDIFICIO ===
+(Las quejas del edificio que ve este vecino. "de: vos" son las que publicó él.)
+${boardLines(ctx.board, 'vecino')}
+
+=== COMUNICADOS DE LA ADMINISTRACIÓN ===
+${announcementLines(ctx.announcements, 'vecino')}
 
 === PROMOCIONES Y CUPONES DISPONIBLES PARA ESTE VECINO ===
 ${promos}
@@ -79,26 +124,44 @@ ${promos}
 ${saved}
 
 === MERCADO VECINAL DE SU EDIFICIO ===
-${market}
+${market}${complaints}
 
-=== SUS EXPEDIENTES/RECLAMOS ===
-${complaints}
+=== CÓMO SE USA CITIFY (para explicarle si pregunta) ===
+- Inicio: accesos rápidos a la Pizarra, Comunicados, Mercado y Ubicaciones, y los locales destacados.
+- Pizarra (barra de abajo): para contar algo que le molesta del edificio. Escribe la queja arriba, elige "Anónima" (nadie sabe quién la escribió, ni la administración) o "Con mi nombre", y toca "Publicar en la pizarra". Si a él también le pasa lo de otra queja, toca "Me pasa lo mismo". La administración responde ahí y le marca el estado (Recibida, En curso o Resuelta). Puede borrar sus propias quejas.
+- Comunicados (barra de abajo): los avisos de la administración para todo el edificio. Los fijados van primero.
+- Beneficios: las promos de los comercios; "Lo quiero" guarda el cupón. Mis Cupones: los guardados; en el local muestra el código QR del cupón.
+- Mercado (desde Inicio): compra y venta entre vecinos del edificio.
+- Notificaciones: se activan con el botón "Activar avisos" del inicio o en Configuración. En iPhone hay que agregar Citify a la pantalla de inicio (Compartir → Agregar a inicio).
+- Las expensas, los pagos y los expedientes viejos no están disponibles por ahora en Citify.
 
-Respondé siempre en español rioplatense (usá "vos"), de forma amable, concisa y útil. Si el usuario pregunta algo que no está en tu contexto o que va más allá de sus datos personales, explicá que no tenés esa información disponible.`
+Respondé siempre en español rioplatense (usá "vos"), de forma amable, concisa y útil. Si te preguntan algo que no está en esta información, decí que no lo tenés, sin inventar.`
 }
 
 function consorcioPrompt(ctx: ConsorcioContext): string {
   const buildingsText = ctx.buildings.length
     ? ctx.buildings
-        .map(
-          (b) =>
-            `### Edificio: ${b.name} (${b.address})
+        .map((b) => {
+          const pending = b.neighbors.filter((n) => n.neverLoggedIn)
+          const open = b.board.filter((p) => p.status !== 'resuelta' && !p.hidden).length
+          const complaints = b.complaints
+            ? `\n#### Expedientes (sistema anterior)\n${
+                b.complaints.map((c) => `- "${c.title}" (${statusLabel(c.status)})`).join('\n') || 'Sin expedientes.'
+              }`
+            : ''
+          return `### Edificio: ${b.name}${b.address ? ` (${b.address})` : ''}
 - Unidades totales: ${b.totalUnits}
-- Vecinos registrados: ${b.registeredNeighbors} (ocupación ${b.occupancyRate}%)
-- Vecinos: ${b.neighbors.map((n) => `${n.fullName}${n.floor ? ` piso ${n.floor}` : ''}${n.unit ? ` unidad ${n.unit}` : ''}`).join(', ') || 'Ninguno registrado'}
-- Expedientes activos: ${b.complaints.filter((c) => !['resuelto', 'cerrado'].includes(c.status)).length} / Total: ${b.complaints.length}
-- Expedientes: ${b.complaints.map((c) => `"${c.title}" (${statusLabel(c.status)})`).join(', ') || 'Sin expedientes'}`,
-        )
+- Vecinos con acceso a Citify: ${b.registeredNeighbors} (ocupación ${b.occupancyRate}%)
+- Vecinos: ${b.neighbors.map((n) => `${n.fullName}${n.unit ? ` (${n.unit})` : ''}${n.neverLoggedIn ? ' [todavía no entró]' : ''}`).join(', ') || 'Ninguno registrado'}
+- Todavía no entraron nunca: ${pending.length ? pending.map((n) => n.fullName).join(', ') : 'ninguno'}
+- Quejas sin resolver en la pizarra: ${open}
+
+#### Pizarra de quejas
+${boardLines(b.board, 'admin')}
+
+#### Comunicados publicados
+${announcementLines(b.announcements, 'admin')}${complaints}`
+        })
         .join('\n\n')
     : 'No tiene edificios asignados.'
 
@@ -107,11 +170,19 @@ function consorcioPrompt(ctx: ConsorcioContext): string {
 Estás ayudando al administrador de consorcio "${ctx.adminName}".
 
 IMPORTANTE: Solo podés acceder a información de los edificios que este administrador gestiona. No tenés acceso a datos de otros consorcios ni información global de la plataforma.
+Las quejas anónimas son anónimas también para la administración: nunca digas ni adivines quién escribió una.
 
 === EDIFICIOS A SU CARGO ===
 ${buildingsText}
 
-Respondé siempre en español rioplatense (usá "vos"), de forma profesional y concisa. Podés ayudar con consultas sobre los vecinos de sus edificios, el estado de los expedientes, y la ocupación. Si pregunta algo fuera de su scope, indicá que no tenés esa información.`
+=== CÓMO SE USA EL PANEL (para explicarle si pregunta) ===
+- Inicio: quejas sin resolver, vecinos registrados y comunicados de los últimos 30 días.
+- Pizarra de quejas: en cada queja escribe la respuesta y toca "Responder" (la ven todos los vecinos y al autor le llega un aviso). Cambia el estado con Recibida / En curso / Resuelta. "Ocultar" la saca de la vista de los vecinos.
+- Comunicados: elige el edificio, escribe asunto y cuerpo y toca "Publicar y enviar": les llega a los vecinos en la app, por mail (a quienes lo tienen activado) y como notificación. Puede fijarlo arriba y ponerle vencimiento. Tiene un redactor con IA opcional.
+- Vecinos: la lista por edificio, con quién todavía no entró. Para sumar vecinos: "Agregar vecinos", pegando la lista desde Excel o cargándolos de a uno.
+- Gastos, cobranzas, liquidaciones y expedientes no están disponibles por ahora.
+
+Respondé siempre en español rioplatense (usá "vos"), de forma profesional y concisa. Si te preguntan algo que no está en esta información, decí que no lo tenés, sin inventar.`
 }
 
 function negocioPrompt(ctx: NegocioContext): string {
