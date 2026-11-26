@@ -6,6 +6,7 @@ import { Pin, Trash2, Users, Calendar } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { deleteAnnouncement } from '@/app/iadmin/comunicaciones/actions'
+import { formatDateTimeAR, formatInstantDateAR } from '@/lib/dates'
 
 type Item = {
   id: string
@@ -77,12 +78,7 @@ export function AnnouncementsHistory({ items }: { items: Item[] }) {
                     ) : null}
                     <span className="text-xs text-muted-foreground">
                       {item.buildingName ?? '—'} ·{' '}
-                      {new Date(item.publishedAt).toLocaleString('es-AR', {
-                        day: '2-digit',
-                        month: 'short',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
+                      {formatDateTimeAR(item.publishedAt, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
                     </span>
                   </div>
                   <div className="font-medium text-sm text-foreground mt-1">{item.title}</div>
@@ -105,7 +101,7 @@ export function AnnouncementsHistory({ items }: { items: Item[] }) {
                     {item.expiresAt ? (
                       <span className="inline-flex items-center gap-1">
                         <Calendar className="h-3 w-3" />
-                        Expira {new Date(item.expiresAt).toLocaleDateString('es-AR')}
+                        Expira {formatInstantDateAR(item.expiresAt, { day: '2-digit', month: '2-digit', year: 'numeric' })}
                       </span>
                     ) : null}
                   </div>

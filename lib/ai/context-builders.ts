@@ -7,9 +7,10 @@ import { listBoardPostsForAdmin, listBoardPostsForVecino } from '@/lib/db/board'
 import { listBuildingNeighbors } from '@/lib/db/iadmin-vecinos'
 import { IADMIN_SECTIONS, VECINO_RECLAMOS } from '@/lib/features'
 import type { Profile } from '@/lib/types'
+import { todayAR } from '@/lib/dates'
 
 function today() {
-  return new Date().toISOString().slice(0, 10)
+  return todayAR()
 }
 
 // ─── Vecino context ──────────────────────────────────────────────────────────

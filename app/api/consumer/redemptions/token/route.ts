@@ -6,6 +6,7 @@ import {
   getOrCreateRedemptionTokenInPostgres,
   getPromotionForRedemptionFromPostgres,
 } from '@/lib/db/business'
+import { todayAR } from '@/lib/dates'
 
 export async function POST(request: Request) {
   const profile = await getCurrentProfile()
@@ -29,7 +30,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'La promocion no existe.' }, { status: 404 })
     }
 
-    const todayStr = new Date().toISOString().slice(0, 10)
+    const todayStr = todayAR()
     if (
       !promotion.is_active ||
       (promotion.expiration_date && promotion.expiration_date < todayStr)

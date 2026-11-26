@@ -47,6 +47,7 @@ import { createHouseholdNeighbor, generateHouseholdTemporaryPassword } from '@/a
 import DynamicMap from '@/components/map/map-view-dynamic'
 import type { MapMarker } from '@/components/map/map-view'
 import { PushToggle } from '@/components/pwa/push-toggle'
+import { todayAR } from '@/lib/dates'
 
 // ─── HELPERS ────────────────────────────────────────────────────────────────
 
@@ -335,7 +336,7 @@ function FeaturedBusinessCard({ promotion, isSaved, isUsed, onSaveToggle, onWant
   onSaveToggle: (p: Promotion) => void
   onWantCoupon: (p: Promotion) => void
 }) {
-  const isExpired = promotion.expirationDate < new Date().toISOString().slice(0, 10)
+  const isExpired = promotion.expirationDate < todayAR()
   return (
     <div className="flex-shrink-0 w-52 rounded-2xl overflow-hidden border border-border/60 bg-card" style={{ boxShadow: '0 4px 20px rgba(0, 0, 0,0.08)' }}>
       {/* image */}
@@ -416,7 +417,7 @@ function HotCouponCard({ promotion, isSaved, isUsed, onSaveToggle, onWantCoupon 
   onSaveToggle: (p: Promotion) => void
   onWantCoupon: (p: Promotion) => void
 }) {
-  const isExpired = promotion.expirationDate < new Date().toISOString().slice(0, 10)
+  const isExpired = promotion.expirationDate < todayAR()
   return (
     <div className="flex-shrink-0 w-44 rounded-2xl overflow-hidden border border-border/60 bg-card" style={{ boxShadow: '0 4px 20px rgba(0, 0, 0,0.08)' }}>
       <div className="relative h-24 bg-gradient-to-br from-secondary to-muted overflow-hidden">
@@ -463,7 +464,7 @@ function ExclusiveCard({ promotion, isSaved, isUsed, onSaveToggle, onWantCoupon 
   onSaveToggle: (p: Promotion) => void
   onWantCoupon: (p: Promotion) => void
 }) {
-  const isExpired = promotion.expirationDate < new Date().toISOString().slice(0, 10)
+  const isExpired = promotion.expirationDate < todayAR()
   return (
     <div className="flex-shrink-0 w-52 rounded-2xl overflow-hidden border border-primary/20 bg-card relative" style={{ boxShadow: '0 4px 24px rgba(240, 78, 35,0.12)' }}>
       <div className="absolute top-2 left-2 z-10">
@@ -807,15 +808,19 @@ export function ConsumerDashboard({ initialData, boardPosts, profileId, profileN
   const [qrToken, setQrToken] = useState<PromotionRedemptionToken | null>(null)
   const [isLoadingQr, setIsLoadingQr] = useState(false)
   const [savedCoupons, setSavedCoupons] = useState<string[]>(initialData.savedPromotionIds)
-  const [seenCouponIds, setSeenCouponIds] = useState<string[]>(() => {
-    if (typeof window === 'undefined') return initialData.savedPromotionIds
+  // Arranca igual en el servidor y en el navegador (todos vistos = sin badge) y
+  // recien despues de montar lee localStorage: leerlo en el primer render hacia
+  // que el HTML del servidor y el del navegador no coincidieran (error de
+  // hidratacion de React).
+  const [seenCouponIds, setSeenCouponIds] = useState<string[]>(initialData.savedPromotionIds)
+  useEffect(() => {
     try {
       const stored = window.localStorage.getItem(NEIGHBOR_COUPONS_SEEN_STORAGE_KEY)
-      return stored ? (JSON.parse(stored) as string[]) : []
+      setSeenCouponIds(stored ? (JSON.parse(stored) as string[]) : [])
     } catch {
-      return []
+      setSeenCouponIds([])
     }
-  })
+  }, [])
   const [usedCoupons, setUsedCoupons] = useState<string[]>(initialData.usedPromotionIds)
   const [marketplaceItems, setMarketplaceItems] = useState<MarketplaceItem[]>(initialData.marketplaceItems)
   const [showCreateModal, setShowCreateModal] = useState(false)
@@ -1562,7 +1567,7 @@ export function ConsumerDashboard({ initialData, boardPosts, profileId, profileN
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {allPromos.filter(p => savedCoupons.includes(p.id) && (couponFilter === 'disponibles' ? !usedCoupons.includes(p.id) : usedCoupons.includes(p.id))).map(p => {
                   const isUsed = usedCoupons.includes(p.id)
-                  const isExpired = p.expirationDate < new Date().toISOString().slice(0, 10)
+                  const isExpired = p.expirationDate < todayAR()
                   return (
                     <div key={p.id} className={`glass-card rounded-2xl overflow-hidden border ${isUsed ? 'opacity-70 grayscale-[0.5]' : ''}`}>
                       <div className="relative h-28 bg-gradient-to-br from-secondary to-muted">

@@ -5,6 +5,7 @@ import { Calendar, CheckCircle, Tag, Ticket, TrendingUp } from 'lucide-react'
 import type { Promotion } from '@/lib/types'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { daysUntil, formatDateOnly } from '@/lib/dates'
 
 interface PromotionCardProps {
   promotion: Promotion
@@ -45,8 +46,9 @@ export function PromotionCard({
     }
   }
 
-  const isExpired = new Date(promotion.expirationDate) < new Date()
-  const daysLeft = Math.ceil((new Date(promotion.expirationDate).getTime() - Date.now()) / (1000 * 60 * 60 * 24))
+  // Vence al final del dia de expirationDate, hora de Argentina (lib/dates.ts).
+  const daysLeft = daysUntil(promotion.expirationDate)
+  const isExpired = daysLeft < 0
 
   return (
     <div className="glass-card glass-card-hover rounded-xl p-5 flex flex-col gap-4">
@@ -97,8 +99,8 @@ export function PromotionCard({
           {isExpired
             ? 'Vencida'
             : daysLeft <= 7
-              ? `quedan ${daysLeft}d`
-              : new Date(promotion.expirationDate).toLocaleDateString('es-AR', { month: 'short', day: 'numeric', year: 'numeric' })}
+              ? daysLeft === 0 ? 'vence hoy' : `quedan ${daysLeft}d`
+              : formatDateOnly(promotion.expirationDate)}
         </span>
         {showAnalytics ? (
           <span className="flex items-center gap-1">

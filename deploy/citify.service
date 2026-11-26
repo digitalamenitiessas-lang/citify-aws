@@ -16,6 +16,10 @@ Group=citify
 WorkingDirectory=/home/citify/citify-aws
 EnvironmentFile=/etc/citify/app.env
 Environment=PATH=/opt/node22/bin:/usr/local/bin:/usr/bin:/bin
+# Hora de Argentina, la de los usuarios: sin esto el servidor (UTC) formatea
+# fechas y horas distinto que el navegador, React tira errores de hidratacion y
+# las horas salen corridas 3 h en el HTML inicial (ver lib/dates.ts).
+Environment=TZ=America/Argentina/Buenos_Aires
 ExecStart=/opt/node22/bin/node /home/citify/citify-aws/node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3040
 Restart=always
 RestartSec=5

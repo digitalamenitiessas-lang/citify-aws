@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { ArrowLeft, Megaphone, Pin } from 'lucide-react'
 import { markAnnouncementReadAction } from '@/app/usuario/actions'
 import type { NeighborAnnouncement } from '@/lib/types'
+import { formatInstantDateAR } from '@/lib/dates'
 
 interface Props {
   announcements: NeighborAnnouncement[]
@@ -172,5 +173,5 @@ function formatRelative(iso: string): string {
   if (diffH < 24) return `hace ${diffH} h`
   const diffD = Math.floor(diffH / 24)
   if (diffD < 7) return `hace ${diffD} d`
-  return date.toLocaleDateString('es-AR', { day: '2-digit', month: 'short', year: 'numeric' })
+  return formatInstantDateAR(date.toISOString())
 }

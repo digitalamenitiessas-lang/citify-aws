@@ -55,6 +55,7 @@ import type {
   PromotionRedemptionValidationResult,
 } from '@/lib/types'
 import { createClientUuid } from '@/lib/utils'
+import { formatDateTimeAR, todayAR } from '@/lib/dates'
 
 type BarcodeDetectorLike = {
   detect: (source: CanvasImageSource) => Promise<Array<{ rawValue?: string }>>
@@ -315,7 +316,7 @@ function ValidationResultCard({ result }: { result: PromotionRedemptionValidatio
           <div className="mt-2 space-y-1 text-xs text-muted-foreground">
             {result.promotionTitle ? <p>Promocion: {result.promotionTitle}</p> : null}
             {result.neighborName ? <p>Vecino: {result.neighborName}</p> : null}
-            {result.redeemedAt ? <p>Fecha: {new Date(result.redeemedAt).toLocaleString('es-AR')}</p> : null}
+            {result.redeemedAt ? <p>Fecha: {formatDateTimeAR(result.redeemedAt)}</p> : null}
           </div>
         </div>
       </div>
@@ -842,7 +843,7 @@ function RedemptionHistorySection({
                     {item.promotionDiscount ? ` · ${item.promotionDiscount}` : ''}
                   </p>
                   <div className="mt-2 flex flex-wrap gap-2 text-xs text-muted-foreground">
-                    <span>{new Date(item.redeemedAt).toLocaleString('es-AR')}</span>
+                    <span>{formatDateTimeAR(item.redeemedAt)}</span>
                     {item.buildingName ? <span>{item.buildingName}</span> : null}
                   </div>
                 </div>
@@ -892,17 +893,26 @@ export function BusinessDashboard({
   const searchParams = useSearchParams()
   const rawSection = searchParams.get('section')
   const urlSection: BusinessDashboardSection | null = isBusinessDashboardSection(rawSection) ? rawSection : null
-  const initialSection: BusinessDashboardSection = (() => {
-    if (urlSection) return urlSection
-    if (typeof window === 'undefined') return 'home'
-    const stored = window.localStorage.getItem(BUSINESS_SECTION_STORAGE_KEY)
-    return stored && (BUSINESS_SECTION_OPTIONS as string[]).includes(stored)
-      ? (stored as BusinessDashboardSection)
-      : 'home'
-  })()
   const [business, setBusiness] = useState<Business | null>(initialData.business)
   const [promotions, setPromotions] = useState<Promotion[]>(initialData.promotions)
-  const [activeSection, setActiveSection] = useState<BusinessDashboardSection>(initialSection)
+  // El primer render es igual en el servidor y en el navegador (la seccion de
+  // la URL o Inicio); la ultima seccion guardada se restaura despues de montar.
+  // Leer localStorage en el primer render hacia que el HTML no coincidiera
+  // (error de hidratacion de React).
+  const [activeSection, setActiveSection] = useState<BusinessDashboardSection>(urlSection ?? 'home')
+  useEffect(() => {
+    if (urlSection) return
+    try {
+      const stored = window.localStorage.getItem(BUSINESS_SECTION_STORAGE_KEY)
+      if (stored && stored !== 'home' && (BUSINESS_SECTION_OPTIONS as string[]).includes(stored)) {
+        setActiveSection(stored as BusinessDashboardSection)
+      }
+    } catch {
+      // localStorage deshabilitado: queda en Inicio
+    }
+    // Solo al montar: despues manda la navegacion de la persona.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const [showModal, setShowModal] = useState(false)
   const [modalState, setModalState] = useState<PromotionFormState | null>(null)
   const [modalMode, setModalMode] = useState<'create' | 'edit'>('create')
@@ -1053,7 +1063,7 @@ export function BusinessDashboard({
     [effectivePromotions, monthlyStatus.monthStart],
   )
   const activePromotionsCount = useMemo(
-    () => effectivePromotions.filter((promotion) => promotion.isActive && promotion.expirationDate >= new Date().toISOString().slice(0, 10)).length,
+    () => effectivePromotions.filter((promotion) => promotion.isActive && promotion.expirationDate >= todayAR()).length,
     [effectivePromotions],
   )
   const thisMonthRedemptions = useMemo(

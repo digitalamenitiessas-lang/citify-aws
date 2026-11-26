@@ -1,6 +1,7 @@
 import { Building2, CheckCircle2, Clock3, Inbox } from 'lucide-react'
 import { BRAND_CHIP, TONE } from '@/components/admin-backoffice/shared/brand'
 import { BOARD_STATUS_LABEL, type BoardPostStatus, type BoardReply } from '@/lib/board'
+import { formatInstantDateAR } from '@/lib/dates'
 
 // Piezas que comparten la pizarra del vecino y la del administrador.
 
@@ -51,5 +52,5 @@ export function timeAgo(iso: string): string {
   if (diffH < 24) return `hace ${diffH} h`
   const diffD = Math.floor(diffH / 24)
   if (diffD < 7) return `hace ${diffD} d`
-  return date.toLocaleDateString('es-AR', { day: '2-digit', month: 'short', year: 'numeric' })
+  return formatInstantDateAR(date.toISOString())
 }
