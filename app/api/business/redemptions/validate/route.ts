@@ -7,26 +7,19 @@ import {
   insertPromotionRedemptionInPostgres,
   markTokenRedeemedInPostgres,
 } from '@/lib/db/business'
+import type { PromotionRedemptionValidationResult } from '@/lib/types'
+import { todayAR } from '@/lib/dates'
 
 type ValidateBody = {
   rawToken?: string
 }
 
-type ValidateResult = {
-  status:
-    | 'forbidden'
-    | 'not_found'
-    | 'expired'
-    | 'already_used'
-    | 'promotion_unavailable'
-    | 'success'
-  message: string
-  tokenId: string | null
-  promotionId: string | null
-  promotionTitle: string | null
-  neighborName: string | null
-  redeemedAt: string | null
-}
+// El tipo compartido con el panel del negocio (lib/types.ts). Antes la ruta
+// tenia su propia copia, que decia 'success' donde el panel espera
+// 'redeemed': el canje se guardaba, pero no aparecia en el historial hasta
+// recargar y el resultado se pintaba como error (mismo arreglo que
+// countrify-aws 8a383ea).
+type ValidateResult = PromotionRedemptionValidationResult
 
 function ok(result: ValidateResult) {
   return NextResponse.json({ ok: true, result })
@@ -143,7 +136,7 @@ export async function POST(req: NextRequest) {
   if (
     !promotion ||
     !promotion.is_active ||
-    (promotion.expiration_date && promotion.expiration_date < new Date().toISOString().slice(0, 10))
+    (promotion.expiration_date && promotion.expiration_date < todayAR())
   ) {
     return ok({
       status: 'promotion_unavailable',
@@ -179,7 +172,7 @@ export async function POST(req: NextRequest) {
   }
 
   return ok({
-    status: 'success',
+    status: 'redeemed',
     message: '¡Canje confirmado!',
     tokenId: token.id,
     promotionId: token.promotion_id,
