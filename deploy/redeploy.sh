@@ -57,10 +57,26 @@ fi
 paso "compilando"
 # Las NEXT_PUBLIC_* se congelan en el build: hay que tenerlas en el entorno.
 # app.env es root:citify 0640, asi que el usuario citify lo puede leer.
+# La salida completa queda en BUILD_LOG; si falla se muestran las ultimas lineas.
+BUILD_LOG=/var/log/citify-build.log
+INICIO_BUILD=$(date '+%Y-%m-%d %H:%M:%S')
+set +e
 como_citify bash -c "set -a; . '$ENV_FILE'; set +a; NEXT_TELEMETRY_DISABLED=1 nice -n 19 ionice -c3 npm run build" \
-  > /tmp/citify-build.log 2>&1 \
-  || { tail -30 /tmp/citify-build.log; die "el build fallo — el servicio NO se reinicio"; }
-grep -E "Compiled successfully" /tmp/citify-build.log || true
+  >"$BUILD_LOG" 2>&1
+BUILD_STATUS=$?
+set -e
+if [ "$BUILD_STATUS" -ne 0 ] || ! grep -q "Compiled successfully" "$BUILD_LOG"; then
+  echo "  el build termino con codigo $BUILD_STATUS. Ultimas lineas ($BUILD_LOG):"
+  grep -vE '^\s*$' "$BUILD_LOG" | tail -40 | sed 's/^/  | /'
+  # 137 = lo mato una senal 9. En este VPS (memoria compartida con Countrify y
+  # los bots) casi siempre es el kernel por falta de memoria.
+  if [ "$BUILD_STATUS" -eq 137 ] \
+    || journalctl -k --since "$INICIO_BUILD" --no-pager 2>/dev/null | grep -qiE 'out of memory|oom-kill|killed process'; then
+    echo "  >>> el sistema corto el build por falta de memoria. Reintentar suele alcanzar."
+  fi
+  die "el build fallo — el servicio NO se reinicio, sigue sirviendo la version anterior"
+fi
+grep -E "Compiled successfully" "$BUILD_LOG" | sed 's/^/  /'
 
 paso "migraciones pendientes"
 . "$SECRETS"
