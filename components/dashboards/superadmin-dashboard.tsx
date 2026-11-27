@@ -41,6 +41,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import DynamicMap from '@/components/map/map-view-dynamic'
+import { todayAR } from '@/lib/dates'
 import {
   addNeighborToBuilding,
   assignConsorcioAdminToBuilding,
@@ -1158,7 +1159,7 @@ function BusinessDetail({ business, onBack }: { business: SuperAdminBusinessDeta
 // ─── PROMOTION ROW (expandable) ───────────────────────────────────────────────
 function PromotionRow({ promotion }: { promotion: SuperAdminPromotionDetail }) {
   const [expanded, setExpanded] = useState(false)
-  const isExpired = promotion.expirationDate < new Date().toISOString().slice(0, 10)
+  const isExpired = promotion.expirationDate < todayAR()
 
   return (
     <div>
@@ -1272,7 +1273,7 @@ function computeDashboardStats(data: SuperAdminDashboardData): DashboardStats {
       ? 0
       : Math.round(data.buildings.reduce((sum, b) => sum + b.occupancyRate, 0) / data.buildings.length)
 
-  const today = new Date().toISOString().slice(0, 10)
+  const today = todayAR()
   const activePromotions = data.promotions.filter((p) => p.expirationDate >= today).length
   const expiredPromotions = data.promotions.length - activePromotions
 

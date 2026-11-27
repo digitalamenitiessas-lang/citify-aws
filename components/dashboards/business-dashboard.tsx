@@ -129,9 +129,10 @@ interface PromotionFormState {
   sourcePromotionId: string | null
 }
 
+// El mes en curso de Argentina: el ultimo dia del mes, de 21 a 24 h, en UTC
+// ya es el mes siguiente.
 function getCurrentMonthStart() {
-  const now = new Date()
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString().slice(0, 10)
+  return `${todayAR().slice(0, 7)}-01`
 }
 
 function getPreviousMonthStart(monthStart: string) {

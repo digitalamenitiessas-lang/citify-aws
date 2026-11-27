@@ -213,6 +213,7 @@ import { getAllBusinessesFromPostgres, getBusinessByIdFromPostgres } from '@/lib
 import { getPublicPromotionsFromPostgres } from '@/lib/db/public-home'
 import { getPromotionsForBusinessFromPostgres, type PromotionRow } from '@/lib/db/promotions'
 import { isPostgresConfigured } from '@/lib/db/postgres'
+import { todayAR } from '@/lib/dates'
 
 function publicUrl(client: any, bucket: string, path: string | null | undefined) {
   if (!path) {
@@ -358,8 +359,9 @@ function mapPromotion(client: any, row: any): Promotion {
   }
 }
 
+// Mes en curso de Argentina (el ultimo dia del mes a la noche, en UTC ya es el siguiente).
 function getMonthStart(input = new Date()) {
-  return new Date(Date.UTC(input.getUTCFullYear(), input.getUTCMonth(), 1)).toISOString().slice(0, 10)
+  return `${todayAR(input).slice(0, 7)}-01`
 }
 
 function getPreviousMonthStart(monthStart: string) {

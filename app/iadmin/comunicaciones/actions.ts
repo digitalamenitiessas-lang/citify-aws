@@ -14,6 +14,7 @@ import {
 } from '@/lib/db/announcements'
 import { pgQuery } from '@/lib/db/postgres'
 import { notifyAnnouncementPublished } from '@/lib/email/notifications/announcements'
+import { todayAR } from '@/lib/dates'
 
 const draftSchema = z.object({
   administrationId: z.string().uuid(),
@@ -73,7 +74,7 @@ export async function generateAnnouncement(
   const userPrompt = `
 Datos del contexto:
 - Administracion: ${admin?.legal_name ?? admin?.name ?? '—'}${propertyContext}
-- Fecha actual: ${new Date().toISOString().slice(0, 10)}
+- Fecha actual: ${todayAR()}
 
 Topic del comunicado:
 "${parsed.topic}"

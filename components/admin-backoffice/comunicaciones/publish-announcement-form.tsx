@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Switch } from '@/components/ui/switch'
 import { publishAnnouncement } from '@/app/iadmin/comunicaciones/actions'
+import { todayAR } from '@/lib/dates'
 
 type Props = {
   buildings: Array<{ id: string; name: string }>
@@ -94,7 +95,7 @@ export function PublishAnnouncementForm({ buildings, initialBody, initialTitle }
             type="date"
             value={expiresAt}
             onChange={(e) => setExpiresAt(e.target.value)}
-            min={new Date().toISOString().slice(0, 10)}
+            min={todayAR()}
           />
         </div>
       </div>

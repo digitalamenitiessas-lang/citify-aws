@@ -110,9 +110,12 @@ Su edificio es: ${ctx.profile.buildingName ?? 'Sin asignar'}${ctx.profile.buildi
 IMPORTANTE: Solo podés responder sobre la información de ESTE vecino y de SU edificio. No tenés acceso a otros edificios ni a datos globales de la plataforma.
 Las quejas anónimas son anónimas para todos, también para vos: nunca digas ni adivines quién escribió una.
 
-=== PIZARRA DE QUEJAS DE SU EDIFICIO ===
-(Las quejas del edificio que ve este vecino. "de: vos" son las que publicó él.)
-${boardLines(ctx.board, 'vecino')}
+=== SUS QUEJAS EN LA PIZARRA (las que publicó ESTE vecino) ===
+${ctx.board.some((p) => p.isMine) ? boardLines(ctx.board.filter((p) => p.isMine), 'vecino') : 'No publicó ninguna queja.'}
+
+=== OTRAS QUEJAS DEL EDIFICIO (las publicaron OTROS vecinos, no él) ===
+(La pizarra es pública para todo el edificio, así que podés contarle de estas quejas, cuáles son las más sumadas, cómo van, etc. Solo que NO son suyas: no las cuentes cuando pregunta por "mis quejas".)
+${ctx.board.some((p) => !p.isMine) ? boardLines(ctx.board.filter((p) => !p.isMine), 'vecino') : 'No hay otras quejas.'}
 
 === COMUNICADOS DE LA ADMINISTRACIÓN ===
 ${announcementLines(ctx.announcements, 'vecino')}
