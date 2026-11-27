@@ -1,4 +1,4 @@
-import { pgQuery } from '@/lib/db/postgres'
+import { pgQuery, withPgClient } from '@/lib/db/postgres'
 
 // Lista de vecinos de un edificio para la seccion Vecinos del administrador.
 
@@ -63,4 +63,75 @@ export async function countBuildingNeighbors(buildingIds: string[]): Promise<num
     [buildingIds],
   )
   return res.rows[0]?.n ?? 0
+}
+
+/**
+ * Da de baja a un vecino que se mudo: lo saca de sus unidades y del edificio.
+ * Si era el titular de una unidad, se van con el los familiares que el mismo
+ * agrego desde "Mi unidad". La cuenta sigue existiendo (y su historial: quejas
+ * y canjes), pero deja de ver la pizarra, los comunicados y las promos de ese
+ * edificio. Devuelve los nombres de quienes quedaron afuera, o null si la
+ * persona no era vecina de ese edificio.
+ */
+export async function removeNeighborFromBuilding(profileId: string, buildingId: string): Promise<string[] | null> {
+  return withPgClient(async (client) => {
+    await client.query('begin')
+    try {
+      const target = await client.query<{ id: string }>(
+        `select p.id
+           from citify.profiles p
+          where p.id = $1
+            and p.role = 'vecino'
+            and (p.building_id = $2
+                 or exists (select 1 from citify.unit_profile_memberships um
+                             where um.profile_id = p.id and um.building_id = $2 and um.active))
+          for update`,
+        [profileId, buildingId],
+      )
+      if (target.rowCount === 0) {
+        await client.query('rollback')
+        return null
+      }
+
+      // Familiares que agrego como titular, en las unidades donde es titular.
+      const family = await client.query<{ profile_id: string }>(
+        `select distinct fam.profile_id
+           from citify.unit_profile_memberships tit
+           join citify.unit_profile_memberships fam
+             on fam.unit_id = tit.unit_id
+            and fam.active
+            and fam.relationship_type = 'vecino_adicional'
+            and fam.created_by_profile_id = tit.profile_id
+          where tit.profile_id = $1
+            and tit.building_id = $2
+            and tit.active
+            and tit.relationship_type = 'vecino_principal'`,
+        [profileId, buildingId],
+      )
+      const ids = [profileId, ...family.rows.map((r) => r.profile_id).filter((id) => id !== profileId)]
+
+      const people = await client.query<{ full_name: string | null; email: string }>(
+        `select full_name, email from citify.profiles where id = any($1::uuid[])
+          order by (id = $2) desc, full_name`,
+        [ids, profileId],
+      )
+      await client.query(
+        `update citify.unit_profile_memberships
+            set active = false
+          where profile_id = any($1::uuid[]) and building_id = $2 and active`,
+        [ids, buildingId],
+      )
+      await client.query(
+        `update citify.profiles
+            set building_id = null
+          where id = any($1::uuid[]) and building_id = $2`,
+        [ids, buildingId],
+      )
+      await client.query('commit')
+      return people.rows.map((r) => r.full_name?.trim() || r.email)
+    } catch (err) {
+      await client.query('rollback')
+      throw err
+    }
+  })
 }

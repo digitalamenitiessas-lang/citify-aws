@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { Building2, UserPlus, Users } from 'lucide-react'
 import { BRAND_HERO } from '@/components/admin-backoffice/shared/brand'
+import { RemoveNeighborButton } from '@/components/admin-backoffice/vecinos/remove-neighbor-button'
 import { can, requireIAdmin } from '@/lib/auth'
 import { getIAdminPortfolio } from '@/lib/data'
 import { listBuildingNeighbors, type BuildingNeighbor } from '@/lib/db/iadmin-vecinos'
@@ -101,6 +102,7 @@ export default async function VecinosPage() {
                       <th className="hidden py-2 pr-3 font-semibold sm:table-cell">Email</th>
                       <th className="hidden py-2 pr-3 font-semibold md:table-cell">Vínculo</th>
                       <th className="py-2 font-semibold">Estado</th>
+                      {canAdd ? <th className="py-2" aria-label="Acciones" /> : null}
                     </tr>
                   </thead>
                   <tbody>
@@ -126,6 +128,17 @@ export default async function VecinosPage() {
                             </span>
                           )}
                         </td>
+                        {canAdd ? (
+                          <td className="py-2.5 text-right">
+                            <RemoveNeighborButton
+                              profileId={n.id}
+                              buildingId={property.buildingId}
+                              name={n.fullName}
+                              buildingName={property.displayName ?? property.buildingName}
+                              isTitular={n.relationship === 'vecino_principal'}
+                            />
+                          </td>
+                        ) : null}
                       </tr>
                     ))}
                   </tbody>
